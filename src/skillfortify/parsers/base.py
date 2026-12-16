@@ -63,6 +63,13 @@ class ParsedSkill:
         shell_commands: Shell command strings found in the skill content.
         raw_content: The complete raw text of the skill file, preserved
             for deeper analysis passes.
+        bundled_scripts: Paths, relative to the skill directory, of source
+            files shipped beside the skill file and analysed with it.
+        opaque_artifacts: Paths of compiled or binary code shipped with the
+            skill (``.pyc``, shared libraries, executables). These cannot be
+            analysed, so their presence is itself reported.
+        unscanned_files: Paths the scanner could not analyse (too large,
+            unreadable, symlinked directory, over the file limit).
     """
 
     name: str
@@ -78,6 +85,9 @@ class ParsedSkill:
     env_vars_referenced: list[str] = field(default_factory=list)
     shell_commands: list[str] = field(default_factory=list)
     raw_content: str = ""
+    bundled_scripts: list[str] = field(default_factory=list)
+    opaque_artifacts: list[str] = field(default_factory=list)
+    unscanned_files: list[str] = field(default_factory=list)
 
 
 class SkillParser(ABC):
