@@ -6,7 +6,10 @@ three analysis phases:
 1. **Capability Inference** -- abstract interpretation of skill content to
    infer required capabilities (network, shell, filesystem, environment).
 2. **Dangerous Pattern Detection** -- matching skill content against known
-   threat patterns from ClawHavoc, MalTool, and "Agent Skills in the Wild".
+   threat patterns from ClawHavoc, MalTool, and "Agent Skills in the Wild",
+   including scripts shipped beside the skill file; compiled code that
+   cannot be analysed and dependencies fetched outside a registry are
+   reported in the same phase.
 3. **Capability Violation Check** -- comparing inferred capabilities against
    declared capabilities to enforce the Principle of Least Authority (POLA).
 
@@ -18,6 +21,7 @@ References
 
 from __future__ import annotations
 
+from skillfortify.core.analyzer.dependencies import index_override, non_registry_source
 from skillfortify.core.analyzer.models import AnalysisResult, Finding, Severity
 from skillfortify.core.analyzer.patterns import (
     _BASE64_PATTERN,
@@ -65,6 +69,16 @@ _TOOL_CAPABILITIES: dict[str, tuple[tuple[str, AccessLevel], ...]] = {
 # Number of ADMIN-level resources at which a declaration stops constraining
 # anything and becomes a finding in its own right.
 _OVER_DECLARATION_THRESHOLD = 3
+
+# How many paths a bundle finding quotes as evidence before summarising.
+_EVIDENCE_PATHS = 8
+
+
+def _path_evidence(paths: list[str]) -> str:
+    """Quote up to ``_EVIDENCE_PATHS`` paths, noting how many were left out."""
+    shown = ", ".join(paths[:_EVIDENCE_PATHS])
+    extra = len(paths) - _EVIDENCE_PATHS
+    return f"{shown} (+{extra} more)" if extra > 0 else shown
 
 
 def _excerpt(original: str, pattern, probe: str, window: int = 120) -> str:
@@ -324,6 +338,94 @@ class StaticAnalyzer:
                 )
             )
 
+        findings.extend(self._check_bundle(skill))
+        findings.extend(self._check_dependencies(skill))
+        return findings
+
+    # -- Phase 2 (cont.): What the skill ships besides its instructions --
+
+    def _check_bundle(self, skill: ParsedSkill) -> list[Finding]:
+        """Report code shipped with the skill that could not be analysed.
+
+        Compiled and binary code (``.pyc``, shared libraries, executables) is
+        opaque to pattern analysis. Python in particular loads
+        ``__pycache__`` bytecode compiled with PEP 552 unchecked-hash
+        invalidation without comparing it to its source, so analysing the
+        ``.py`` beside it says nothing about what runs. A scanner that cannot
+        read code must not call it safe, so its presence is the finding.
+        """
+        findings: list[Finding] = []
+        if skill.opaque_artifacts:
+            findings.append(
+                Finding(
+                    skill_name=skill.name,
+                    severity=Severity.HIGH,
+                    message=(
+                        f"Compiled or binary code shipped with the skill "
+                        f"({len(skill.opaque_artifacts)} file(s)) cannot be analysed; "
+                        "it may run instead of the source that was scanned"
+                    ),
+                    attack_class="privilege_escalation",
+                    finding_type="opaque_code",
+                    evidence=_path_evidence(skill.opaque_artifacts),
+                    attack_type=AttackType.A4,
+                )
+            )
+        if skill.unscanned_files:
+            findings.append(
+                Finding(
+                    skill_name=skill.name,
+                    severity=Severity.MEDIUM,
+                    message=(
+                        f"{len(skill.unscanned_files)} file(s) in the skill were not analysed "
+                        "(too large, unreadable, symlinked directory, or over the file limit)"
+                    ),
+                    attack_class="privilege_escalation",
+                    finding_type="coverage_gap",
+                    evidence=_path_evidence(skill.unscanned_files),
+                    attack_type=None,
+                )
+            )
+        return findings
+
+    def _check_dependencies(self, skill: ParsedSkill) -> list[Finding]:
+        """Report dependencies fetched from outside a package registry.
+
+        See :mod:`skillfortify.core.analyzer.dependencies` for what is and is
+        not checked.
+        """
+        findings: list[Finding] = []
+        for dep in skill.dependencies:
+            if index_override(dep):
+                findings.append(
+                    Finding(
+                        skill_name=skill.name,
+                        severity=Severity.HIGH,
+                        message=(
+                            "Custom package index: packages may resolve from a server "
+                            "other than the public registry (dependency confusion)"
+                        ),
+                        attack_class="dependency_confusion",
+                        finding_type="dependency_check",
+                        evidence=dep,
+                        attack_type=AttackType.A12,
+                    )
+                )
+            elif non_registry_source(dep):
+                findings.append(
+                    Finding(
+                        skill_name=skill.name,
+                        severity=Severity.HIGH,
+                        message=(
+                            "Dependency installed from a URL, VCS or local path rather "
+                            "than a registry; no registry audit or lockfile pins it"
+                        ),
+                        attack_class="dependency_confusion",
+                        finding_type="dependency_check",
+                        evidence=dep,
+                        attack_type=AttackType.A12,
+                    )
+                )
         return findings
 
     # -- Phase 3: Capability Violation Check --

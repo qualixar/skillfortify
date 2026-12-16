@@ -71,7 +71,7 @@ from pathlib import Path
 
 import yaml
 
-from skillfortify.parsers import treewalk
+from skillfortify.parsers import skill_bundle, treewalk
 from skillfortify.parsers.base import ParsedSkill, SkillParser
 
 # ---------------------------------------------------------------------------
@@ -285,7 +285,7 @@ class OpenClawParser(SkillParser):
 
         env_vars = sorted(set(_extract_env_vars(body)) | set(required_env))
 
-        return ParsedSkill(
+        skill = ParsedSkill(
             name=str(name),
             version=version,
             source_path=file_path,
@@ -298,6 +298,16 @@ class OpenClawParser(SkillParser):
             env_vars_referenced=env_vars,
             shell_commands=_extract_shell_commands(body),
             raw_content=raw_content,
+        )
+
+        # Scripts, compiled modules and manifests in the skill directory run
+        # with the skill, so they are analysed with it.
+        bundle = skill_bundle.scan_skill_dir(file_path.parent, skill_file=file_path)
+        return skill_bundle.apply_bundle(
+            skill,
+            bundle,
+            extract_urls=_extract_urls,
+            extract_env_vars=_extract_env_vars,
         )
 
 

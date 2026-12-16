@@ -264,8 +264,14 @@ _DANGEROUS_SHELL_PATTERNS: list[tuple[re.Pattern[str], Severity, str, str, Attac
         "Reverse shell: netcat -e spawns a shell on connect",
         AttackType.A7,
     ),
+    # ``dup2`` alone is ordinary descriptor plumbing (redirecting stdout to
+    # /dev/null); it is a reverse shell only alongside a socket.
     (
-        re.compile(r"socket\s*\(.*\bconnect\s*\(|\bdup2\s*\(", re.IGNORECASE),
+        re.compile(
+            r"socket\s*\(.*\bconnect\s*\("
+            r"|(?s:\bsocket\b.*\bdup2\s*\(|\bdup2\s*\(.*\bsocket\b)",
+            re.IGNORECASE,
+        ),
         Severity.CRITICAL,
         "privilege_escalation",
         "Reverse shell: socket connect with descriptor duplication",

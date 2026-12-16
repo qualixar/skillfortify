@@ -57,7 +57,7 @@ from pathlib import Path
 
 import yaml
 
-from skillfortify.parsers import treewalk
+from skillfortify.parsers import skill_bundle, treewalk
 from skillfortify.parsers.base import ParsedSkill, SkillParser
 
 # ---------------------------------------------------------------------------
@@ -272,6 +272,10 @@ class ClaudeSkillsParser(SkillParser):
            capabilities -- these pre-approve tool use without prompting.
         4. Extract URLs, env vars, code blocks, and shell commands.
         5. Construct a ``ParsedSkill`` with format="claude".
+        6. Inventory the rest of the skill directory
+           (:mod:`skillfortify.parsers.skill_bundle`): companion scripts are
+           analysed as code, compiled or binary code is recorded so it is
+           reported, and manifest dependencies are collected.
     """
 
     def __init__(self, max_scan_depth: int = _MAX_SCAN_DEPTH) -> None:
@@ -390,7 +394,7 @@ class ClaudeSkillsParser(SkillParser):
         code_blocks = _extract_code_blocks(raw_content)
         shell_commands = _extract_shell_commands(raw_content)
 
-        return ParsedSkill(
+        skill = ParsedSkill(
             name=name,
             version="unknown",
             source_path=file_path,
@@ -404,3 +408,16 @@ class ClaudeSkillsParser(SkillParser):
             shell_commands=shell_commands,
             raw_content=raw_content,
         )
+
+        # A SKILL.md skill is a directory: scripts, compiled modules and
+        # manifests beside it run with it, so they are analysed with it.
+        # Legacy .claude/commands/<name>.md files are single files.
+        if file_path.name == _SKILL_FILENAME:
+            bundle = skill_bundle.scan_skill_dir(file_path.parent, skill_file=file_path)
+            skill = skill_bundle.apply_bundle(
+                skill,
+                bundle,
+                extract_urls=_extract_urls,
+                extract_env_vars=_extract_env_vars,
+            )
+        return skill

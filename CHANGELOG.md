@@ -6,6 +6,55 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### [Unreleased]
 
+## [0.6.1] - 2026-12-16
+
+### Security
+- A skill shipping compiled Python bytecode is no longer reported SAFE
+  ([#10](https://github.com/qualixar/skillfortify/issues/10), reported by
+  @nedlir). Discovery pruned `__pycache__` and the Claude and OpenClaw parsers
+  read only `SKILL.md`, so a skill with clean `.py` source and a malicious
+  `__pycache__/*.pyc` compiled with PEP 552 unchecked-hash invalidation, which
+  Python loads without checking it against the source, passed with zero
+  findings. Every file in a skill directory is now inventoried, with nothing
+  pruned, and compiled or binary code (`.pyc`, shared libraries, executables,
+  WebAssembly, archives of code, and the same formats under any name,
+  identified by header) is reported as a HIGH `opaque_code` finding: code that
+  cannot be analysed is not called safe.
+
+### Added
+- Scripts shipped beside `SKILL.md` (by extension or shebang, including in
+  hidden and vendored folders) are analysed with the same dangerous-pattern
+  catalog as fenced code blocks, for Claude and OpenClaw skills
+  ([#11](https://github.com/qualixar/skillfortify/issues/11)). URLs are taken
+  from a script only on lines that call a network API, so XML namespaces and
+  documentation links in code do not read as endpoints.
+- Dependency checks ([#11](https://github.com/qualixar/skillfortify/issues/11)).
+  `requirements*.txt`, `package.json` and `pyproject.toml` in a skill
+  directory now populate `dependencies`, and the analyser reports, for every
+  format, dependencies installed from a URL, VCS or local path and
+  package-index overrides (`--index-url`, `--extra-index-url`,
+  `--find-links`) as HIGH `dependency_check` findings (A12). npm install
+  hooks (`preinstall`, `install`, `postinstall`, `prepare`) are analysed as
+  shell commands.
+- Files the scanner could not analyse (over 1 MB, unreadable, symlinked
+  directories, beyond 2,000 files per skill) are reported as a MEDIUM
+  `coverage_gap` finding instead of being skipped silently.
+
+### Changed
+- Skills that ship scripts may now report findings they did not before,
+  because those scripts were previously never read. For example, a script
+  that calls `subprocess` raises the existing HIGH "Shell invocation from
+  code" finding.
+- The reverse-shell pattern no longer matches `dup2` on its own (for example
+  redirecting stdout to `/dev/null`); it requires a socket in the same block.
+  SkillFortifyBench results are unchanged (P=1.000, R=0.926).
+
+### Not yet covered
+- Unpinned versions and typosquatted package names. Both need a curated
+  reference per ecosystem to avoid flagging most benign skills.
+- Reference Markdown files beside `SKILL.md` are not yet analysed as
+  instructions.
+
 ## [0.6.0] - 2026-08-05
 
 ### Added
